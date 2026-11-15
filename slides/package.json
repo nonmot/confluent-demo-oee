@@ -1,0 +1,15 @@
+{
+  "name": "my-marp-template",
+  "version": "1.0.0",
+  "description": "Personal Marp slide template using the my-theme CSS theme",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.5.2",
+  "scripts": {
+    "preview": "PORT=8087 marp -s src --theme-set ./src/theme.css",
+    "build": "marp -I src -o dist --theme-set ./src/theme.css && { [ ! -d src/assets ] || cp -R src/assets dist/assets; }"
+  },
+  "devDependencies": {
+    "@marp-team/marp-cli": "^4.1.2"
+  }
+}
