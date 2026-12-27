@@ -3,3 +3,6 @@ slides/dist/
 .env
 .env.*
 .DS_Store
+
+# Flink 用の追加 JAR(取得手順は docs/spike-0-4-flink-connectors.md)
+spike-jars/
