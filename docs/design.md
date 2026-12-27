@@ -3,7 +3,7 @@
 Confluent 研究会(エンジニア向け)で、Kafka + Flink による製造ラインの OEE リアルタイム可視化と、OEE 低下の原因分解を見せるデモの設計書。
 本書は設計の合意事項をまとめたもので、コードは含まない。実装は作成者自身が行う。
 
-- 状態: 設計合意済み(スパイク未実施)
+- 状態: 設計合意済み(スパイク完了。結果は第9章と第11章に記載)
 - 確定事項は第1〜10章、未検証事項と実装時に確定する事項は第11章に分けて記載する
 
 ---
@@ -281,6 +281,10 @@ Grafana の Kafka データソースプラグイン(`hamedkarbasi93-kafka-dataso
 - 過去分は、オフセットの `last N` や `earliest` で再生して補う。
 - アラートは、直近メッセージ最大1000件のスナップショットで評価される。
 - このため、スナップショット系のパネル(パレートなど)は、Flink 側で「現在値の行」を出力する前提とする。
+- プラグインは、メッセージの JSON フィールドのほかに、Kafka の `partition` と `offset` を数値フィールドとして付ける。パネル側で、変換(Filter fields by name)を使って除外する。
+- 設備ごとに線や行を分けるには、変換の `Partition by values`(`machine_id`)を使う。この変換は 1 つのフレームにしか使えないため、クエリを複数重ねるパネルでは、クエリごとに適用先を分ける。
+- クエリの Alias を設定すると、表示名がラベルより優先される。設備別の凡例にするときは、Alias を空にして、Overrides で表示名を設定する。
+- ブラウザによっては、Grafana Live の WebSocket が繋がらず、パネルが「No data」のままになる。デモ当日に使うブラウザで、事前に表示を確認する。
 
 ### パネル構成(1画面5段 + stat)
 | 段 | パネル | 内容 |
@@ -292,9 +296,9 @@ Grafana の Kafka データソースプラグイン(`hamedkarbasi93-kafka-dataso
 | 5 | state timeline | 設備状態 |
 | 右上 | stat | 異常注入から検知までの秒数 |
 
-- パレート図、ドリルダウン、state timeline がプラグインで成立するかは、スパイクで確認する。
-- 成立しない場合は、代替の見せ方に切り替える。
-- 描画できなければ、フォールバックとして PostgreSQL を追加するかを、その時点で判断する。
+- スパイク(`spike-0-6-grafana-panels.md`)で、時系列(ストリーミング版とバッチ相当版の重ね描き)、パレート(最新のスナップショットだけの降順)、state timeline(設備ごとの行、状態ごとの色)が、プラグインだけで描画できることを確認した。
+- このため、PostgreSQL は追加しない。
+- ドリルダウンは、スパイクの対象に含めていない。実装時に、必要な範囲を確認する。
 
 ---
 
@@ -316,19 +320,20 @@ Grafana の Kafka データソースプラグイン(`hamedkarbasi93-kafka-dataso
 
 ## 11. 未検証事項と実装時に確定する事項
 
-### スパイクで確認する事項(最初の検証タスク、半日程度)
-1. `cp-flink:2.3.0-cp1` が arm64 の Colima で、Session クラスタ(JobManager と TaskManager)として起動する。
-2. Flink SQL Client、Kafka コネクタ、`avro-confluent` フォーマットが使える。
-3. Grafana の Kafka プラグインで、ストリームが表示される。
-4. パレート図、ドリルダウン、state timeline が描画できる。
-5. プラグインの署名状態。未署名の場合は、`GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS` の設定が必要になる可能性がある。
+### スパイクの結果(完了)
+1. `cp-flink:2.3.0-cp1` は、arm64 の Colima で、Session クラスタ(JobManager と TaskManager)として起動した。
+2. Flink SQL Client で、Kafka コネクタと `avro-confluent` フォーマットが使える。ただし、標準イメージには不足があり、JAR を追加した自作イメージ(`oee-flink:2.3.0-cp1-connectors`)で動かした。追加した JAR は、`flink-sql-connector-kafka-5.1.0-2.3.jar` と `flink-sql-avro-confluent-registry-2.3.0.jar`。
+3. Grafana の Kafka プラグイン(`hamedkarbasi93-kafka-datasource@1.10.0`)で、手書きの JSON のストリームが、再読み込みなしで表示される。
+4. 時系列、パレート(最新のスナップショットのみ、降順)、state timeline が描画できる。詳細は第9章に記載した。
+5. プラグインは、Grafana の公式カタログで署名済みで、`GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS` は不要だった。
 
-フォールバックの優先順位は次のとおり。
+採用したフォールバックは、次の優先順位の 2 番目(`FROM cp-flink` の薄い自作イメージで、不足 JAR を追加する)。
 1. `cp-flink` をそのまま使う。
-2. `FROM cp-flink` の薄い自作イメージで、不足 JAR を追加する。
+2. `FROM cp-flink` の薄い自作イメージで、不足 JAR を追加する。**(採用)**
 3. Apache Flink 公式イメージを使う。この場合は、研究会で「cp-flink ではなく Apache Flink 公式イメージを使った」と説明する。
 
 ### 実装時に確定する事項
+- state timeline の入力元。第4章の出力トピック(`oee.out.*`)に、設備状態を出すものがない。`oee.machine.state` / `oee.machine.heartbeat`(Avro)をプラグインの Avro 対応で直接読むか、状態用の JSON 出力トピックを Flink で追加するかを決める。
 - ライン性能の「理論出来高」の具体式。たとえば、全設備 RUN の秒数をボトルネックの理論サイクル(6秒)で割った値、などの案がある。
 - `oee.control` の細かなコマンド体系。
 - シミュレータの確率パラメータ(故障率、不良率、復旧時間)。通常時に OEE 80〜85% となるよう調整する。
