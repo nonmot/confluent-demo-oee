@@ -22,3 +22,9 @@ This file provides guidance to agents when working with code in this repository.
 - 日本語の文章では、閉じの `**` が `)` などの記号の直後で、そのあとに文字が続くと `**太字**` が描画されない。太字の範囲は文字で終える(例: `**失われた時間**(秒)`)。
 - 1ページ目はほぼ満杯で、1行足すとシナリオ表がページ番号に重なる。編集後はレイアウトを確認する。
 - 見た目の確認: `pnpm exec marp src/index.md --theme-set ./src/theme.css --html --images png -o .tmp/s.png` を実行し、`.tmp/s.00N.png` を読む(出力先はワークスペース内にする必要がある)。確認後は `.tmp` を削除する。書き出し中も Mermaid の CDN のためにインターネット接続が必要。
+
+## サブエージェントの呼び出し
+タスクに応じてサブエージェントを呼び出してください。呼び出しの際は herdr を使ってください。 `herdr --skill` を実行して skill を読んでから始めてください。
+一つのタスクで一つの Tab を開いてください。一つのタスクで複数のサブエージェントを呼び出す場合は Pane を分けてください。タスクが終わったら Tab を閉じてください。
+- ドキュメント・文章を書く時: OpenCode (Gemini) に依頼すること
+- レビューをさせる時: Codex に依頼すること
