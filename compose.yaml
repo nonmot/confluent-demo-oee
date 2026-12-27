@@ -205,4 +205,20 @@ services:
         taskmanager.numberOfTaskSlots: 2
         parallelism.default: 1
 
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: grafana
+    user: "472:472"
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_PLUGINS_PREINSTALL_SYNC: "hamedkarbasi93-kafka-datasource@1.10.0"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - broker
 
+volumes:
+  grafana-data:
