@@ -192,3 +192,80 @@ curl -fsSL -o /dev/null http://127.0.0.1:9021/
 4. Control Center が停止中なら `docker compose --profile control-center up -d control-center` で起動する。ブラウザで `http://127.0.0.1:9021/` を開き、Kafka クラスタを選んでトピック一覧が開くことを確認する。OEE トピックは P1-3 の作成前でもよい。最後に前節の手順3で通常起動も確認する。
 
 [Confluent の Kafka トピック操作](https://docs.confluent.io/kafka/operations-tools/topic-operations.html) · [Confluent Platform 7.5 の保持ポリシー設定](https://docs.confluent.io/platform/7.5/installation/configuration/topic-configs.html#cleanup-policy)
+
+## P1-3 Kafka トピック作成スクリプトを用意する
+
+対応項目は [`docs/todo.md` の Phase 1「1-3. トピック作成スクリプトを用意する」](todo.md#phase-1-基盤docker-compose)。
+
+### 1. Kafka を起動して接続先を確認する
+
+```sh
+docker compose up -d broker
+docker compose ps broker
+docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 --list
+```
+
+一覧を取得できたら次へ進む。接続できない場合は `docker compose logs --tail=100 broker` でブローカーの起動状況を確認する。スクリプトもコンテナ内の CLI を使い、`broker:29092` に接続する。
+
+### 2. 設計書の9トピックをスクリプトに定義する
+
+1. リポジトリルートで `mkdir -p scripts` を実行し、`scripts/create-topics.sh` を作る。このパスは実施例。
+2. スクリプトの冒頭で実行シェルを宣言し、作成コマンドが失敗したら非ゼロで終了するようにする。リポジトリルートから実行する前提で、手順1と同じ接続先を使う。
+3. 次の9件を定義する。すべてパーティション数は `3`、レプリカ数は `1`。設備マスタだけ `cleanup.policy=compact` を指定し、ほかの8件には個別の保持ポリシーを追加しない。メッセージ形式と用途は [設計書の第4章](design.md#4-kafka-トピック設計) に従う。
+
+| トピック | 用途 | 個別設定 |
+| --- | --- | --- |
+| `oee.machine.state` | 設備の状態遷移 | |
+| `oee.machine.heartbeat` | 設備の1秒ごとの現在状態 | |
+| `oee.production` | 生産実績 | |
+| `oee.control` | 障害注入コマンド | |
+| `oee.master.machine` | 設備マスタ | `cleanup.policy=compact` |
+| `oee.out.machine.stream` | 設備別 OEE のストリーミング集計 | |
+| `oee.out.machine.coarse` | 設備別 OEE のバッチ相当集計 | |
+| `oee.out.line.stream` | ライン OEE のストリーミング集計 | |
+| `oee.out.loss` | ロス分解 | |
+
+4. 各トピックの作成に `--create --if-not-exists --partitions 3 --replication-factor 1` を使う。次は通常トピック1件と設備マスタ1件の例。同じ引数で残りのトピックも定義する。
+
+   ```sh
+   docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 \
+     --create --if-not-exists --topic oee.machine.state \
+     --partitions 3 --replication-factor 1
+
+   docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 \
+     --create --if-not-exists --topic oee.master.machine \
+     --partitions 3 --replication-factor 1 --config cleanup.policy=compact
+   ```
+
+### 3. 実行して件数・設定・再実行を確認する
+
+スクリプトを Bash で書いた場合は、次のコマンドで構文を確認し、トピックを作成する。
+
+```sh
+bash -n scripts/create-topics.sh
+bash scripts/create-topics.sh
+docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 \
+  --describe --topic 'oee\..*'
+docker compose exec -T broker kafka-configs --bootstrap-server broker:29092 \
+  --entity-type topics --entity-name oee.master.machine --describe
+```
+
+1. トピックの要約行を表と照合し、9件すべてで `PartitionCount: 3` と `ReplicationFactor: 1` を確認する。内部トピックやスパイク用トピックがある場合は、それらと区別する。
+2. `oee.master.machine` の設定に `cleanup.policy=compact` が表示されることを確認する。
+3. 作成スクリプトをもう一度実行し、正常終了して9件の設定を維持していることを確認する。`--if-not-exists` は既存トピックの設定を更新しないため、初回から存在したトピックも確認する。
+4. Control Center を起動している場合は、クラスタのトピック一覧でも9件を確認できる。作成の合否は CLI の件数と設定で判定する。
+
+### 4. 既存トピックの設定が異なる場合
+
+- 設備マスタの保持ポリシーだけが異なる場合は、次のコマンドで既存トピックの設定を変更し、手順3の参照コマンドで再確認する。
+
+  ```sh
+  docker compose exec -T broker kafka-configs --bootstrap-server broker:29092 \
+    --entity-type topics --entity-name oee.master.machine \
+    --alter --add-config cleanup.policy=compact
+  ```
+
+- パーティション数やレプリカ数が異なる場合は、そのトピックにデータがあるか確認してから変更方法を決める。作成スクリプトから既存トピックを削除・再作成するとデータも失われるため、その処理は組み込まない。
+- 9件の作成、設定照合、再実行が通ったら、スクリプトをバージョン管理の対象に加え、`docs/todo.md` の 1-3 にチェックを入れる。Avro スキーマの定義・登録は P2-2 で行う。
+
+[Confluent の Kafka トピック操作](https://docs.confluent.io/kafka/operations-tools/topic-operations.html)
