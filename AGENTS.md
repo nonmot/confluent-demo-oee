@@ -6,9 +6,8 @@ This file provides guidance to agents when working with code in this repository.
 - 設計段階のデモ(Confluent 研究会向けの Kafka + Flink SQL + Grafana による OEE ダッシュボード)。存在するのは `docs/` と `slides/` のみで、シミュレータ、Compose、Flink SQL、ダッシュボードはまだ書かれていない。
 - 実装コードはオーナー本人が書く。明示的に頼まれない限り、シミュレータ/Compose/SQL/ダッシュボードのコードを生成しない。設計書、スライド、レビューは可。
 - `docs/design.md` がトピック、計算式、ウィンドウ、シナリオの正本。スライドはこれと整合させる。未確定事項は同書の第11章にある。
-- `docs/todo.md` は意図的に未コミット。`.agents/` と `skills-lock.json` も未追跡のままにする。
 - ドキュメントとスライドは日本語で書く。
-- コミットは小さく、Conventional Commits 風にする(`chore:`、`docs:`、`feat(slides):`)。
+- コミットは小さく、Conventional Commits に従う(`chore:`、`docs:`、`feat(slides):`)。
 
 ## 構成を左右するセキュリティ制約
 - 公開イメージは registry.redhat.io を原則とする。Confluent(`cp-*`)と Grafana のイメージは例外として扱い、README に明記する。バージョンは固定し(`latest` は使わない)、ポートは `127.0.0.1` にバインドし、コンテナは非 root で動かす。
@@ -28,3 +27,7 @@ This file provides guidance to agents when working with code in this repository.
 一つのタスクで一つの Tab を開いてください。一つのタスクで複数のサブエージェントを呼び出す場合は Pane を分けてください。タスクが終わったら Tab を閉じてください。
 - ドキュメント・文章を書く時: OpenCode (Gemini) に依頼すること
 - レビューをさせる時: Codex に依頼すること
+
+## PR の運用ルール
+
+- PR のマージはユーザーからの指示がない場合は squash and merge でマージする。
