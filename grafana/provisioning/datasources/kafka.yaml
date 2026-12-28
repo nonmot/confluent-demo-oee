@@ -1,0 +1,34 @@
+apiVersion: 1
+datasources:
+  - name: hamedkarbasi93-kafka-datasource
+    uid: dg8mi0zeadrswe
+    type: hamedkarbasi93-kafka-datasource
+    access: proxy
+    jsonData:
+      {
+        "bootstrapServers": "broker:29092",
+        "clientId": "",
+        "enableSecureSocksProxy": false,
+        "flattenFieldCap": 1000,
+        "flattenMaxDepth": 5,
+        "healthcheckTimeout": 2000,
+        "logLevel": "",
+        "pdcInjected": false,
+        "saslGssapiAuthType": "password",
+        "saslGssapiDisablePAFXFAST": false,
+        "saslGssapiKrb5Config": "",
+        "saslGssapiRealm": "",
+        "saslGssapiServiceName": "kafka",
+        "saslGssapiUsername": "",
+        "saslMechanisms": "",
+        "saslOauthClientId": "",
+        "saslOauthScope": "",
+        "saslOauthTokenEndpoint": "",
+        "saslUsername": "",
+        "securityProtocol": "PLAINTEXT",
+        "serverName": "",
+        "timeout": 0,
+        "tlsAuth": false,
+        "tlsAuthWithCACert": false,
+        "tlsSkipVerify": false
+      }

@@ -269,3 +269,57 @@ docker compose exec -T broker kafka-configs --bootstrap-server broker:29092 \
 - 9件の作成、設定照合、再実行が通ったら、スクリプトをバージョン管理の対象に加え、`docs/todo.md` の 1-3 にチェックを入れる。Avro スキーマの定義・登録は P2-2 で行う。
 
 [Confluent の Kafka トピック操作](https://docs.confluent.io/kafka/operations-tools/topic-operations.html)
+
+## P1-4 Grafana の初期設定をプロビジョニングする
+
+対応項目は [`docs/todo.md` の Phase 1「1-4. Grafana のプロビジョニングを用意する」](todo.md#phase-1-基盤docker-compose)。
+
+### 1. プラグインと Kafka 接続を確認する
+
+1. `compose.yaml` の Grafana に `GF_PLUGINS_PREINSTALL_SYNC: "hamedkarbasi93-kafka-datasource@1.10.0"` があることを確認する。初回起動時はプラグインの取得にネットワーク接続が必要。ログにプラグイン登録エラーがないことを確認する。
+2. 次のコマンドで Grafana と Kafka を起動する。Grafana の API が正常応答したら `http://127.0.0.1:3000/` にログインする。
+
+   ```sh
+   docker compose up -d broker grafana
+   docker compose logs --tail=100 grafana
+   curl -fsS http://127.0.0.1:3000/api/health
+   ```
+
+### 2. Kafka データソースの設定をファイル化する
+
+1. Grafana の **Connections → Data sources** で Kafka データソースを作成する。既にスパイクで作成したものがあれば、その設定を確認して使ってよい。**Bootstrap Servers** は `broker:29092`、認証なし、TLS 無効で **Save & test** を実行する。
+2. 設定画面の URL の末尾からデータソースの UID を控える。プラグイン固有の設定キーは、保存済みデータソースを API で取得して確認する。次の例では `<UID>` を置き換える。`curl` のプロンプトに Grafana の現在の管理者パスワードを入力する。
+
+   ```sh
+   curl -fsS -u admin 'http://127.0.0.1:3000/api/datasources/uid/<UID>' |
+     jq '{name, uid, type, access, url, jsonData}'
+   ```
+
+3. `mkdir -p grafana/provisioning/datasources grafana/provisioning/dashboards grafana/dashboards` を実行する。以下のパスは実施例。
+4. `grafana/provisioning/datasources/kafka.yaml` を作成する。トップレベルの `apiVersion` を `1` にし、`datasources` の1件目に取得した `name`、`uid`、`type`、`access`、`jsonData` と、使用されていれば `url` を写す。タイプは `hamedkarbasi93-kafka-datasource`。サーバーアドレスが `broker:29092` になっていることと、認証情報がファイルに含まれていないことを確認する。同じ Grafana 上で UI 作成分を引き継ぐなら、名前と UID をそろえる。
+
+### 3. ダッシュボードの読み込み先を設定する
+
+1. `grafana/provisioning/dashboards/oee.yaml` を作成する。トップレベルの `apiVersion` を `1` にし、`providers` に1件追加する。プロバイダーの `name` は `oee`、`orgId` は `1`、`type` は `file`、`allowUiUpdates` は `false`、`disableDeletion` は `true`、`updateIntervalSeconds` は `30`、`options.path` は `/var/lib/grafana/dashboards` にする。
+2. Grafana の UI で動作確認用ダッシュボードを作り、Classic 形式の JSON として `grafana/dashboards/oee.json` に保存する。既存ダッシュボードとの衝突を避けるため、JSON の数値 `id` は外し、固有の `uid` を設定する。Kafka パネルを使う場合は、データソースの参照先 UID を手順2と一致させる。完成版の OEE パネルは Phase 4 で作る。
+3. `compose.yaml` の `grafana` の `volumes` に、下表の読み取り専用マウントを追加する。既存の `grafana-data:/var/lib/grafana` は残す。
+
+| ホスト側 | コンテナ側 | モード |
+| --- | --- | --- |
+| `./grafana/provisioning` | `/etc/grafana/provisioning` | `ro` |
+| `./grafana/dashboards` | `/var/lib/grafana/dashboards` | `ro` |
+
+[Grafana のプロビジョニング仕様](https://grafana.com/docs/grafana/latest/administration/provisioning/)
+
+### 4. コンテナを再作成して確認する
+
+```sh
+docker compose config --quiet
+docker compose up -d --force-recreate grafana
+docker compose logs --tail=100 grafana
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+1. プラグインの登録、データソースの読み込み、ダッシュボードの読み込みにエラーがないことをログで確認する。ファイルが見つからない場合はマウント先とプロバイダーの `options.path` を照合し、権限エラーの場合は Grafana の UID `472` でファイルが読めるか確認する。
+2. UI で Kafka データソースを開いて接続を確認し、**Dashboards** でファイルから読み込んだダッシュボードを開く。UI で作った元のダッシュボードと区別できるよう、プロビジョニング対象の UID で開き、管理状態を確認する。データ表示まで確認する場合は [スパイク0-5の手順](spike-0-5-grafana-kafka.md) の検証専用トピックを使う。
+3. 固定バージョンのプラグイン、データソース、ダッシュボードが Compose から読み込まれることを確認し、`docs/todo.md` の 1-4 にチェックを入れる。

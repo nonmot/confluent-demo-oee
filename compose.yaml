@@ -99,6 +99,8 @@ services:
       GF_PLUGINS_PREINSTALL_SYNC: "hamedkarbasi93-kafka-datasource@1.10.0"
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - broker
 

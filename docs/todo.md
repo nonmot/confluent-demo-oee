@@ -37,7 +37,7 @@
 - [x] 1-2. Control Center を追加する。Compose のプロファイルで外せるようにする
 - [x] 1-3. トピック作成スクリプトを用意する(9トピック、パーティション 3、レプリカ 1)
   - `oee.master.machine` は compacted にする
-- [ ] 1-4. Grafana のプロビジョニングを用意する(datasource、ダッシュボード、プラグイン)
+- [x] 1-4. Grafana のプロビジョニングを用意する(datasource、ダッシュボード、プラグイン)
 - [ ] 1-5. `.gitignore` を作成する(`.env` などを除外)
 - [ ] 1-6. `docker compose up` で全体が起動することを確認する
 
