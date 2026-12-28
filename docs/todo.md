@@ -34,7 +34,7 @@
 - [x] 1-1. `compose.yaml` を作成する(Kafka、Schema Registry、Flink、Grafana)
   - ポートは `127.0.0.1` のみにバインドする
   - イメージのバージョンを固定する(`latest` は使わない)
-- [ ] 1-2. Control Center を追加する。Compose のプロファイルで外せるようにする
+- [x] 1-2. Control Center を追加する。Compose のプロファイルで外せるようにする
 - [ ] 1-3. トピック作成スクリプトを用意する(9トピック、パーティション 3、レプリカ 1)
   - `oee.master.machine` は compacted にする
 - [ ] 1-4. Grafana のプロビジョニングを用意する(datasource、ダッシュボード、プラグイン)

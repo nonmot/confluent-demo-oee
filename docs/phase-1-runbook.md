@@ -94,3 +94,101 @@ curl -fL -o spike-jars/flink-sql-avro-confluent-registry-2.3.0.jar https://repo.
 
 4. ホスト上で `kcat -b 127.0.0.1:9092 -L` を実行し、メタデータに `127.0.0.1:9092` が表示されることを確認する。kcat が手元にない場合は、ホスト側の Kafka CLI で `kafka-topics --bootstrap-server 127.0.0.1:9092 --list` を実行する。失敗時は `docker compose logs --tail=100 <サービス名>` を確認する。Kafka がクラスタ ID の不一致で停止する場合は、設定とボリュームの組み合わせを確認する。接続に失敗する場合は、接続元に対応する advertised listener と公開ポートを確認する。Flink は TaskManager の登録、Grafana はプラグインのダウンロードを確認する。
 5. 確認結果がそろったら [todo.md](todo.md) の 1-1 を完了にする。トピックの作成は P1-3、Grafana のプロビジョニングは P1-4、全体の一括起動とヘルスチェックは P1-6 で確認する。
+
+## P1-2 Control Center をオプションで起動する
+
+対応項目は [`docs/todo.md` の Phase 1「1-2. Control Center を追加する。Compose のプロファイルで外せるようにする」](todo.md#phase-1-基盤docker-compose)。
+
+### 1. Compose のサービス定義を戻す
+
+1. [compose.yaml](../compose.yaml) のコメントアウト済みの `control-center` ブロックを戻し、固定タグ `confluentinc/cp-enterprise-control-center:7.5.0` を使う。ルートの `services` 以下に Control Center が1件だけ定義されていることを確認する。
+2. `control-center` に `profiles: ["control-center"]` を追加する。プロファイルの指定は Control Center に付け、Kafka と Schema Registry は通常起動の対象にする。
+3. `depends_on` には `broker` と `schema-registry` を残す。削除済みの `connect`、`ksqldb-server` を依存先から外し、`CONTROL_CENTER_CONNECT_CONNECT-DEFAULT_CLUSTER`、`CONTROL_CENTER_KSQL_KSQLDB1_URL`、`CONTROL_CENTER_KSQL_KSQLDB1_ADVERTISED_URL` も削除する。
+4. `ports` を `"127.0.0.1:9021:9021"` に変更する。`PORT` は `9021` のままにする。
+5. 現行の Kafka は Metrics Reporter を持たない `cp-kafka` 構成なので、Control Center は管理モードで起動し、クラスタ・トピックの閲覧に使う。ブローカーのメトリクス表示は管理モードの確認項目から外す。接続と内部トピックの設定を次の値にそろえる。
+
+| 環境変数 | 値 | 用途 |
+| --- | --- | --- |
+| `CONTROL_CENTER_BOOTSTRAP_SERVERS` | `broker:29092` | Compose ネットワーク上の Kafka に接続する |
+| `CONTROL_CENTER_SCHEMA_REGISTRY_URL` | `http://schema-registry:8081` | Schema Registry に接続する |
+| `CONTROL_CENTER_MODE_ENABLE` | `management` | 監視機能を無効化して管理機能を提供する |
+| `CONTROL_CENTER_REPLICATION_FACTOR` | `1` | Control Center の内部トピックを単一ブローカーに合わせる |
+| `CONTROL_CENTER_INTERNAL_TOPICS_PARTITIONS` | `1` | Control Center の内部トピックのパーティション数を指定する |
+| `PORT` | `9021` | Web UI の待受ポートを指定する |
+
+旧ブロックにある `CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_PARTITIONS` と `CONFLUENT_METRICS_TOPIC_REPLICATION` は、監視用トピックの設定なので管理モードでは外す。P1-1 のイメージ例外の記録に Control Center の採用タグを含め、起動後の UID が 0 以外であることを確認する。
+
+[Confluent Platform 7.5 の Control Center 設定リファレンス](https://docs.confluent.io/platform/7.5/control-center/installation/configuration.html)
+
+### 2. プロファイルなし・ありの設定を比較する
+
+`COMPOSE_PROFILES` がシェルや `.env` で設定されている場合は、この確認中は空にする。
+
+```sh
+COMPOSE_PROFILES= docker compose config --quiet
+COMPOSE_PROFILES= docker compose config --services
+docker compose --profile control-center config --quiet
+docker compose --profile control-center config --services
+docker compose --profile control-center config
+```
+
+1. プロファイルなしでは、P1-1 の5サービスだけが表示されることを確認する。
+2. プロファイルありでは、上記5サービスに `control-center` が加わることを確認する。展開結果で Control Center の公開ポートの `host_ip` が `127.0.0.1` になっていることも確認する。
+
+[Docker Compose のプロファイルの使い方](https://docs.docker.com/compose/how-tos/profiles/)
+
+### 3. 起動・疎通・停止を確認する
+
+```sh
+docker compose --profile control-center up -d control-center
+docker compose --profile control-center ps control-center broker schema-registry
+docker compose --profile control-center exec -T control-center id -u
+docker compose --profile control-center port control-center 9021
+curl -fsSL -o /dev/null http://127.0.0.1:9021/
+```
+
+1. Control Center が稼働中で、UID が 0 以外、公開先が `127.0.0.1:9021` と表示されることを確認する。初回は起動に時間がかかる場合がある。HTTP 確認が通らない場合は `docker compose --profile control-center logs --tail=100 control-center` を実行し、Kafka への接続やデータディレクトリの書き込み権限を確認する。
+2. ブラウザで `http://127.0.0.1:9021/` を開き、Kafka クラスタが表示され、トピック一覧を開けることを確認する。P1-3 の OEE トピックは作成前でもよい。
+3. `docker compose --profile control-center stop control-center` で Control Center だけを停止する。`COMPOSE_PROFILES= docker compose up -d` で通常起動し、`docker compose --profile control-center ps -a control-center broker schema-registry jobmanager taskmanager grafana` で、基本5サービスが稼働し Control Center は停止したままであることを確認する。プロファイルを外した起動だけでは、すでに動いている Control Center は停止しない。
+4. 両方の起動パターンと UI の確認が通ったら、`docs/todo.md` の 1-2 にチェックを入れる。
+
+### Schema Registry が `_schemas` の保持ポリシーで停止する場合
+
+`docker compose logs --tail=100 schema-registry` に `Expected cleanup.policy to be 'compact' but it is delete` が出る場合は、既存の `_schemas` の設定を変更する。`_schemas` は登録済みスキーマを保存する内部トピックなので、トピックや Kafka ボリュームは削除せずに復旧する。
+
+1. Kafka が稼働中であることと、対象トピックが存在することを確認する。
+
+   ```sh
+   docker compose ps broker
+   docker compose exec -T broker kafka-topics \
+     --bootstrap-server broker:29092 --describe --topic _schemas
+   ```
+
+   `_schemas` が存在しない場合は変更コマンドを実行せず、Schema Registry を起動してログを取り直す。Schema Registry は初回起動時に内部トピックを作成する。
+
+2. `_schemas` に `cleanup.policy=compact` を設定する。直後の参照コマンドで `cleanup.policy=compact` が表示されることを確認する。
+
+   ```sh
+   docker compose exec -T broker kafka-configs \
+     --bootstrap-server broker:29092 \
+     --entity-type topics --entity-name _schemas \
+     --alter --add-config cleanup.policy=compact
+
+   docker compose exec -T broker kafka-configs \
+     --bootstrap-server broker:29092 \
+     --entity-type topics --entity-name _schemas --describe
+   ```
+
+3. Schema Registry を起動し、API の応答を確認する。
+
+   ```sh
+   docker compose up -d schema-registry
+   docker compose ps -a schema-registry
+   curl -fsS http://127.0.0.1:8081/subjects
+   ```
+
+   起動直後に接続できない場合は、`docker compose logs --tail=100 schema-registry` を確認して再試行する。コンテナが稼働中で `/subjects` が JSON 配列を返せば復旧。未登録なら `[]` でよい。
+
+4. Control Center が停止中なら `docker compose --profile control-center up -d control-center` で起動する。ブラウザで `http://127.0.0.1:9021/` を開き、Kafka クラスタを選んでトピック一覧が開くことを確認する。OEE トピックは P1-3 の作成前でもよい。最後に前節の手順3で通常起動も確認する。
+
+[Confluent の Kafka トピック操作](https://docs.confluent.io/kafka/operations-tools/topic-operations.html) · [Confluent Platform 7.5 の保持ポリシー設定](https://docs.confluent.io/platform/7.5/installation/configuration/topic-configs.html#cleanup-policy)
