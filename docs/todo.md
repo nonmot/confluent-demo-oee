@@ -31,7 +31,7 @@
 
 ## Phase 1: 基盤(Docker Compose)
 
-- [ ] 1-1. `compose.yaml` を作成する(Kafka、Schema Registry、Flink、Grafana)
+- [x] 1-1. `compose.yaml` を作成する(Kafka、Schema Registry、Flink、Grafana)
   - ポートは `127.0.0.1` のみにバインドする
   - イメージのバージョンを固定する(`latest` は使わない)
 - [ ] 1-2. Control Center を追加する。Compose のプロファイルで外せるようにする
