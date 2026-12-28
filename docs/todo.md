@@ -10,19 +10,20 @@
 最初に半日程度で、設計の前提を検証する。ここで落ちると構成が変わるため、他のフェーズより先に行う。
 
 - [x] 0-1. `docker`/Colima を 6 CPU / 12GB で起動する
-  - https://docs.confluent.io/platform/current/get-started/platform-quickstart.html#related-content をやった
+  - https://docs.confluent.io/platform/current/get-started/platform-quickstart.html をやった
 - [x] 0-2. `cp-kafka`(KRaft)、Schema Registry を Compose で起動し、トピックを作成して疎通を確認する
-- [ ] 0-3. `cp-flink:2.3.0-cp1` を arm64 で JobManager/TaskManager として起動する(Flink UI を確認)
-- [ ] 0-4. SQL Client で Kafka コネクタと `avro-confluent` が使えるか確認する
+- [x] 0-3. `cp-flink:2.3.0-cp1` を arm64 で JobManager/TaskManager として起動する(Flink UI を確認)
+  - https://docs.confluent.io/control-center/current/cmf.html をやる
+- [x] 0-4. SQL Client で Kafka コネクタと `avro-confluent` が使えるか確認する
   - 不足があれば、`FROM cp-flink` の薄いイメージで JAR を追加する
   - それでも駄目なら、Apache Flink 公式イメージにフォールバックする
-- [ ] 0-5. Grafana に `hamedkarbasi93-kafka-datasource` を入れ、手で作った JSON メッセージのストリーム表示を確認する
+- [x] 0-5. Grafana に `hamedkarbasi93-kafka-datasource` を入れ、手で作った JSON メッセージのストリーム表示を確認する
   - 未署名の場合は `GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS` を設定する
-- [ ] 0-6. プラグインで次のパネルが描画できるか確認する
+- [x] 0-6. プラグインで次のパネルが描画できるか確認する
   - 時系列
   - パレート(スナップショット行の棒グラフ)
   - state timeline
-- [ ] 0-7. スパイク結果を `design.md` 第11章に反映する(フォールバックの採否、PostgreSQL 追加の要否)
+- [x] 0-7. スパイク結果を `design.md` 第11章に反映する(フォールバックの採否、PostgreSQL 追加の要否)
 
 **完了条件**: Flink が Kafka を読み書きでき、Grafana に Kafka のトピックが流れて表示される。
 
