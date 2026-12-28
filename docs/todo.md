@@ -38,8 +38,8 @@
 - [x] 1-3. トピック作成スクリプトを用意する(9トピック、パーティション 3、レプリカ 1)
   - `oee.master.machine` は compacted にする
 - [x] 1-4. Grafana のプロビジョニングを用意する(datasource、ダッシュボード、プラグイン)
-- [ ] 1-5. `.gitignore` を作成する(`.env` などを除外)
-- [ ] 1-6. `docker compose up` で全体が起動することを確認する
+- [x] 1-5. `.gitignore` を作成する(`.env` などを除外)
+- [x] 1-6. `docker compose up` で全体が起動することを確認する
 
 **完了条件**: `docker compose up` 一発で全コンポーネントが healthy になる。
 

@@ -323,3 +323,149 @@ curl -fsS http://127.0.0.1:3000/api/health
 1. プラグインの登録、データソースの読み込み、ダッシュボードの読み込みにエラーがないことをログで確認する。ファイルが見つからない場合はマウント先とプロバイダーの `options.path` を照合し、権限エラーの場合は Grafana の UID `472` でファイルが読めるか確認する。
 2. UI で Kafka データソースを開いて接続を確認し、**Dashboards** でファイルから読み込んだダッシュボードを開く。UI で作った元のダッシュボードと区別できるよう、プロビジョニング対象の UID で開き、管理状態を確認する。データ表示まで確認する場合は [スパイク0-5の手順](spike-0-5-grafana-kafka.md) の検証専用トピックを使う。
 3. 固定バージョンのプラグイン、データソース、ダッシュボードが Compose から読み込まれることを確認し、`docs/todo.md` の 1-4 にチェックを入れる。
+
+## P1-5 Git の除外設定を確認する
+
+対応項目は [`docs/todo.md` の Phase 1「1-5. `.gitignore` を作成する」](todo.md#phase-1-基盤docker-compose)。
+
+1. リポジトリルートの `.gitignore` を確認する。現行ファイルには `.env`、`.env.*`、`node_modules/`、`slides/dist/`、`.DS_Store`、`spike-jars/` が登録済み。追加で除外するローカルファイルがある場合は、シェルからエディタを開いて追記する。
+2. 次のコマンドで、対象ファイルにマッチする除外ルールと、すでに追跡されているファイルの有無を確認する。サンプルパスのファイルは作成しなくてよい。
+
+   ```sh
+   git check-ignore -v -- .env .env.local slides/dist/index.html \
+     slides/node_modules/.dummy .DS_Store spike-jars/test.jar
+   git ls-files -- '.env' '.env.*' 'slides/dist/' 'spike-jars/'
+   git status --short
+   ```
+
+   各サンプルパスに想定した除外ルールが表示されることを確認する。`git ls-files` に手元専用のファイルが出る場合は、除外ルールを追加しても追跡が続くため、対象ファイルを確認してから `git rm --cached -- <ファイル>` でインデックスから外す。
+3. `compose.yaml`、`Dockerfile.flink`、`scripts/create-topics.sh`、`grafana/` のプロビジョニングファイルとダッシュボードが追跡対象であることを確認する。将来 `.env.example` を共有する場合は、秘密の値を含めず、`.env.*` の後ろに `!.env.example` を追加する。
+4. 必要なファイルが除外され、ローカル専用ファイルが追跡されていないことを確認したら、`docs/todo.md` の 1-5 にチェックを入れる。
+
+## P1-6 Docker Compose の一括起動を確認する
+
+対応項目は [`docs/todo.md` の Phase 1「1-6. `docker compose up` で全体が起動することを確認する」](todo.md#phase-1-基盤docker-compose)。
+
+### 1. 起動の前提を確認する
+
+1. `docker context show`、`docker info`、`docker compose version` で接続先と利用可能な Compose を確認する。Colima が停止していれば `colima start` を実行する。
+2. Flink イメージのビルドに必要な JAR を P1-1 の手順に沿って `spike-jars/` に用意する。Grafana のプラグインが初回取得できることを確認する。
+3. 前の検証で Control Center が起動したままなら `docker compose --profile control-center stop control-center` で停止する。基本5サービスの起動検証では `COMPOSE_PROFILES=` を明示する。
+
+### 2. Compose にヘルスチェックを設定する
+
+#### 各サービスに `healthcheck` を追加する
+
+`compose.yaml` の既存サービス定義に、下の例の `healthcheck` を追加する。配置は、各サービス内の `image` や `environment` と同じ階層。以下の共通設定を6サービスに入れ、`test` は次の例でサービスごとに差し替える。
+
+```yaml
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/subjects"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+```
+
+上の `test` は `schema-registry` の例。Docker はコマンドをコンテナ内で実行し、終了コード `0` を成功と判定する。`interval` は実行間隔、`timeout` は1回の上限、`retries` は連続失敗を許容する回数、`start_period` は起動時に失敗をカウントしない猶予期間。初回の実測に合わせて調整する。
+
+コンテナ内の `127.0.0.1` はそのコンテナ自身を指す。たとえば JobManager の REST API は、手元からは `18081`、ヘルスチェックからは `8081` を使う。Kafka は内部リスナーの `broker:29092` を使う。
+
+**Kafka、Schema Registry、Grafana、Control Center、TaskManager**
+
+下表の配列を、対応するサービスの `healthcheck.test` に設定する。
+
+| サービス | `test` の値 | 成功条件 |
+| --- | --- | --- |
+| `broker` | `["CMD", "kafka-topics", "--bootstrap-server", "broker:29092", "--list"]` | Kafka がトピック一覧を返す |
+| `schema-registry` | `["CMD", "curl", "-fsS", "http://127.0.0.1:8081/subjects"]` | subject 一覧の API が応答する |
+| `grafana` | `["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]` | Grafana のヘルス API が応答する |
+| `control-center` | `["CMD", "curl", "-fsSL", "http://127.0.0.1:9021/"]` | リダイレクトを含め、Web UI が応答する |
+| `taskmanager` | `["CMD", "pgrep", "-f", "[o]rg.apache.flink.runtime.taskexecutor.TaskManagerRunner"]` | TaskManager プロセスが存在する |
+
+**JobManager**
+
+現行の Flink イメージには `curl` と `wget` がないため、Bash で `/overview` を取得して HTTP ステータスを確認する。JobManager の `healthcheck.test` を次の値にする。
+
+```yaml
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081 &&
+          printf 'GET /overview HTTP/1.0\r\n\r\n' >&3 &&
+          read -r protocol status rest <&3 &&
+          test "$$status" = 200
+```
+
+Compose は `$$status` をコンテナ内の Bash に `$status` として渡す。TaskManager のプロセス検査に加え、手順3の `/taskmanagers` でクラスタへの登録を確認する。
+
+#### 依存サービスの準備を待つ
+
+既存の `depends_on` をリスト形式から次の形式に置き換える。これは Schema Registry が Kafka のヘルスチェック成功を待つ例。
+
+```yaml
+    depends_on:
+      broker:
+        condition: service_healthy
+```
+
+Grafana も `broker` を待たせる。TaskManager は `jobmanager`、Control Center は `broker` と `schema-registry` をそれぞれ `service_healthy` で待たせる。
+
+両方のプロファイルで構文を確認する。最後のコマンドは、`jq` があれば6サービスに設定されたプローブを一覧表示できる。
+
+```sh
+COMPOSE_PROFILES= docker compose config --quiet
+docker compose --profile control-center config --quiet
+docker compose --profile control-center config --format json |
+  jq -r '.services | to_entries[] | [.key, (.value.healthcheck.test // [] | join(" "))] | @tsv'
+```
+
+### 3. 基本5サービスを一括で起動して確認する
+
+既存データを使って停止状態から検証する。停止対象はこの Compose プロジェクトのサービス。Kafka と Grafana のボリュームを保持するため、ここでは `stop` を使う。
+
+```sh
+COMPOSE_PROFILES= docker compose stop
+COMPOSE_PROFILES= docker compose up -d --build --wait --wait-timeout 300
+COMPOSE_PROFILES= docker compose ps -a
+```
+
+1. `up` が正常終了し、基本5サービスがすべて `healthy` と表示されることを確認する。`--wait` はヘルスチェックのないサービスでは稼働状態だけを判定するため、`ps` の表示も確認する。
+2. 次のコマンドで、コンテナ内の Kafka 接続、Schema Registry の応答、Flink の登録状況、Grafana のデータベース状態を確認する。
+
+   ```sh
+   docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 --list
+   curl -fsS http://127.0.0.1:8081/subjects
+   curl -fsS http://127.0.0.1:18081/taskmanagers
+   curl -fsS http://127.0.0.1:3000/api/health
+   ```
+
+3. Kafka に P1-3 の9トピックがあり、Schema Registry が JSON 配列を返し、Flink に TaskManager が1台登録され、Grafana の `database` が `ok` であることを確認する。Grafana の UI で P1-4 のダッシュボードを開き、Kafka データソースの接続テストも行う。
+
+### 4. プロファイルありの起動と障害時の確認
+
+1. オプション込みの起動を確認する。
+
+   ```sh
+   docker compose --profile control-center up -d --wait --wait-timeout 300
+   docker compose --profile control-center ps -a
+   curl -fsSL -o /dev/null http://127.0.0.1:9021/
+   ```
+
+   基本5サービスに加え、Control Center が `healthy` になり、UI で Kafka クラスタとトピック一覧を開けることを確認する。
+2. `unhealthy` やタイムアウトが出たら、次のコマンドの `<サービス>` を該当名に置き換え、アプリのログとヘルスチェックの直近の結果を確認する。
+
+   ```sh
+   docker compose --profile control-center logs --tail=100 <サービス>
+   docker inspect --format '{{json .State.Health}}' \
+     "$(docker compose --profile control-center ps -aq <サービス>)"
+   ```
+
+   `ps` の `(health: starting)` は起動待ち、`(unhealthy)` はプローブの連続失敗を示す。`Up` の横にヘルス状態が表示されない場合は、展開済み Compose と再作成後のコンテナに `healthcheck` が反映されているか確認する。`.State.Health.Log` の `ExitCode` と `Output` で失敗理由を確認する。
+
+   Control Center が `Exited (137)` の場合は `docker inspect --format '{{.State.OOMKilled}}' control-center` でメモリ不足による停止かを調べる。`true` なら Colima のメモリ割り当てと P1-2 の管理モード設定を確認する。
+
+   `_schemas` の保持ポリシーが原因なら P1-2 の復旧手順を使う。Flink のビルドが失敗する場合は JAR のファイル名とビルドコンテキストを確認する。Grafana が起動しない場合はプラグイン取得とプロビジョニングファイルの読み込みログを確認する。
+3. 基本5サービスの一括起動と疎通に加え、プロファイル有効時の Control Center の起動も確認できたら、`docs/todo.md` の 1-6 にチェックを入れる。
