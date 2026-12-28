@@ -17,7 +17,7 @@
 
 完了条件は SQL Client から Avro レコードを Kafka に書き込み、Schema Registry にスキーマが登録され、同じレコードを Flink で読み戻せることです。`CREATE TABLE` の成功だけでは完了にしません。
 
-この手順書を作成した際の環境では JobManager と TaskManager のみ起動していました。SQL Client の起動と `EXPLAIN` を試したところ、`kafka` の factory が見つからないエラーになりました。JAR 追加後の動作と Kafka への読み書きは未検証です。
+この手順書を作成した際の環境では JobManager と TaskManager のみ起動していました。SQL Client の起動と `EXPLAIN` を試したところ、`kafka` の factory が見つからないエラーになりました。その後、JAR を追加したイメージで実施した結果は、[`design.md`](design.md) 第11章に記載しています。
 
 ## 2. 現在の環境を確認する
 
@@ -38,8 +38,7 @@
    docker compose exec jobmanager ls -1 /opt/flink/lib /opt/flink/opt
    ```
 
-   ファイル名に `kafka` や `avro` があるか記録します。ファイルの有無に加えて、次節の SQL で読み込みを確認します。
-   →なかった
+   ファイル名に `kafka` や `avro` があるか記録します。ファイルの有無に加えて、次節の SQL で読み込みを確認します。標準イメージには、どちらのファイルもありませんでした。
 
 ## 3. コネクタとフォーマットを確認する
 
