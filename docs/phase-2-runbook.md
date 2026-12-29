@@ -41,3 +41,126 @@ docker run --rm --network none --entrypoint /opt/venv/bin/python \
 2. 実行コマンドが終了コード 0 で終わり、Python と `confluent-kafka` のバージョンが採用した値と一致し、UID が 0 以外であることを確認する。`--entrypoint` で Python を直接起動しても、Dockerfile の `USER` が適用される。
 3. Python パッケージのインストールに失敗した場合は、ビルドログで Python のバージョンと対象アーキテクチャに対応する wheel が取得できたかを確認する。実行時に権限エラーが出た場合は、イメージの `USER` と作業ディレクトリの権限を照合する。
 4. ビルドと単体実行の確認が通ったら、[todo.md の 2-1](todo.md#phase-2-シミュレータpython) にチェックを入れる。
+
+## P2-2 Avro スキーマを定義して Schema Registry に登録する
+
+対応項目は [Phase 2 の「2-2. Avro スキーマを定義し、Schema Registry に登録する」](todo.md#phase-2-シミュレータpython)。[設計書の第4章](design.md#4-kafka-トピック設計)と[第5章](design.md#5-イベントスキーマ案) に沿って、3つの入力トピックの値スキーマを定義する。
+
+### 1. Kafka と Schema Registry を確認する
+
+ホスト側に `curl` と `jq` を用意し、Kafka と Schema Registry を起動する。
+
+```sh
+docker compose up -d --wait --wait-timeout 300 broker schema-registry
+docker compose exec -T broker kafka-topics --bootstrap-server broker:29092 --list
+curl -fsS http://127.0.0.1:8081/subjects
+```
+
+手順2の3トピックが一覧にあり、Schema Registry が JSON 配列を返すことを確認する。トピックが足りない場合は [P1-3](phase-1-runbook.md#p1-3-kafka-トピック作成スクリプトを用意する) の手順で作成する。登録コマンドはホストから `http://127.0.0.1:8081` に接続する。後続のシミュレータからは Compose ネットワーク上の `http://schema-registry:8081` を使う。
+
+### 2. 3つの値スキーマを作成する
+
+リポジトリ直下の `schemas/` に、次の名前で Avro の record 定義を保存する。値の subject 名は `TopicNameStrategy` の `<topic>-value` にそろえる。メッセージキーは設計書どおり `machine_id` とし、この手順では値の subject を登録する。
+
+| トピック | ファイル | subject |
+| --- | --- | --- |
+| `oee.machine.heartbeat` | `schemas/heartbeat.avsc` | `oee.machine.heartbeat-value` |
+| `oee.machine.state` | `schemas/state.avsc` | `oee.machine.state-value` |
+| `oee.production` | `schemas/production.avsc` | `oee.production-value` |
+
+1. record 名は例として `MachineHeartbeat`、`MachineStateTransition`、`Production` とし、namespace を `oee.events` にそろえる。全 record に `line_id` と `machine_id` を `string`、`event_time` を `long` の論理型 `timestamp-millis` として定義する。
+2. `heartbeat` には `state` と `reason_code` を追加する。`state` は `RUN`、`STOP`、`SETUP`、`STARVED`、`BLOCKED` をシンボルに持つ Avro enum とする。`reason_code` は `["null", "string"]` でデフォルトを `null` にし、STOP 時に使う。
+3. `state` は `heartbeat` と同じフィールドに `prev_state` を加える。同じファイル内で最初に使うフィールドで enum を定義し、もう一方のフィールドはその型名を参照する。各ファイルは単体で登録できるよう、必要な enum 定義をファイル内に持たせる。
+4. `production` には `cycle_time_sec` を `double`、`is_good` を `boolean`、`defect_code` を `["null", "string"]` で追加する。`defect_code` のデフォルトは `null` とし、不良時に使う。理由コードを設定する条件は、後続タスクでイベントを生成する側に実装する。
+
+`mkdir -p schemas` を実行し、以下の JSON をそれぞれ見出しのパスに保存する。
+
+#### `schemas/heartbeat.avsc`
+
+```json
+{
+  "type": "record",
+  "name": "MachineHeartbeat",
+  "namespace": "oee.events",
+  "fields": [
+    {"name": "line_id", "type": "string"},
+    {"name": "machine_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "state", "type": {"type": "enum", "name": "MachineState", "symbols": ["RUN", "STOP", "SETUP", "STARVED", "BLOCKED"]}},
+    {"name": "reason_code", "type": ["null", "string"], "default": null}
+  ]
+}
+```
+
+#### `schemas/state.avsc`
+
+```json
+{
+  "type": "record",
+  "name": "MachineStateTransition",
+  "namespace": "oee.events",
+  "fields": [
+    {"name": "line_id", "type": "string"},
+    {"name": "machine_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "state", "type": {"type": "enum", "name": "MachineState", "symbols": ["RUN", "STOP", "SETUP", "STARVED", "BLOCKED"]}},
+    {"name": "reason_code", "type": ["null", "string"], "default": null},
+    {"name": "prev_state", "type": "MachineState"}
+  ]
+}
+```
+
+#### `schemas/production.avsc`
+
+```json
+{
+  "type": "record",
+  "name": "Production",
+  "namespace": "oee.events",
+  "fields": [
+    {"name": "line_id", "type": "string"},
+    {"name": "machine_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "cycle_time_sec", "type": "double"},
+    {"name": "is_good", "type": "boolean"},
+    {"name": "defect_code", "type": ["null", "string"], "default": null}
+  ]
+}
+```
+
+### 3. 登録し、同じ定義を引けることを確認する
+
+以下をひとまとまりで実行する。`jq --rawfile` でファイル全体を API が受け取る JSON 文字列に変換し、`POST /subjects/<subject>/versions` で登録する。その後、同じリクエスト本文を使って `POST /subjects/<subject>` で登録済みの定義を照会する。
+
+```sh
+(
+  set -eu
+  registry_url=http://127.0.0.1:8081
+
+  register_schema() {
+    subject=$1
+    schema_file=$2
+    payload=$(jq -n --rawfile schema "$schema_file" '{schemaType: "AVRO", schema: $schema}')
+
+    registration=$(curl -fsS -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
+      --data "$payload" "$registry_url/subjects/$subject/versions")
+    schema_id=$(printf '%s\n' "$registration" | jq -e '.id | numbers')
+
+    registered_schema=$(curl -fsS -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
+      --data "$payload" "$registry_url/subjects/$subject")
+    printf '%s\n' "$registered_schema" |
+      jq -e --arg subject "$subject" --argjson id "$schema_id" \
+        'select(.subject == $subject and .id == $id) | {subject, version, id}'
+  }
+
+  register_schema oee.machine.heartbeat-value schemas/heartbeat.avsc
+  register_schema oee.machine.state-value schemas/state.avsc
+  register_schema oee.production-value schemas/production.avsc
+)
+```
+
+1. 3件すべてで `subject`、`version`、`id` が表示され、コマンドが終了コード 0 で終わることを確認する。初回登録の `version` は各 subject で `1`。同じ定義の再登録では既存の ID とバージョンが返る。
+2. 途中で失敗した場合は、表示された HTTP ステータスと該当ファイルを確認する。`422` なら enum の参照名やフィールドの型を確認する。`409` なら該当 subject の `/subjects/<subject>/versions/latest` を取得し、既存定義との差分と互換性を見直す。修正後は同じコマンドを再実行できる。
+3. 3つの `.avsc` をバージョン管理の対象に加え、登録と照会が通ったら [todo.md の 2-2](todo.md#phase-2-シミュレータpython) にチェックを入れる。Kafka メッセージの読み戻しは P2-10 で確認する。
+
+[Confluent Platform 7.5 の Schema Registry API](https://docs.confluent.io/platform/7.5/schema-registry/develop/api.html) · [subject の命名規則](https://docs.confluent.io/platform/7.5/schema-registry/fundamentals/serdes-develop/overview.html)

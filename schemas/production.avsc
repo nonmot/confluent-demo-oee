@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "Production",
+  "namespace": "oee.events",
+  "fields": [
+    {"name": "line_id", "type": "string"},
+    {"name": "machine_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "cycle_time_sec", "type": "double"},
+    {"name": "is_good", "type": "boolean"},
+    {"name": "defect_code", "type": ["null", "string"], "default": null}
+  ]
+}

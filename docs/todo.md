@@ -48,7 +48,7 @@
 ## Phase 2: シミュレータ(Python)
 
 - [x] 2-1. シミュレータ用の Dockerfile を作る(Ubuntu 公式イメージベース、非 root)
-- [ ] 2-2. Avro スキーマを定義し、Schema Registry に登録する(`heartbeat`、`state`、`production`)
+- [x] 2-2. Avro スキーマを定義し、Schema Registry に登録する(`heartbeat`、`state`、`production`)
 - [ ] 2-3. 設備 M1〜M3 の状態機械を実装する(RUN / STOP / SETUP / STARVED / BLOCKED)
 - [ ] 2-4. 直列ラインの依存を実装する(上流停止で STARVED、下流停止で BLOCKED)
 - [ ] 2-5. 1秒ハートビートを `oee.machine.heartbeat` に出力する
