@@ -164,3 +164,85 @@ curl -fsS http://127.0.0.1:8081/subjects
 3. 3つの `.avsc` をバージョン管理の対象に加え、登録と照会が通ったら [todo.md の 2-2](todo.md#phase-2-シミュレータpython) にチェックを入れる。Kafka メッセージの読み戻しは P2-10 で確認する。
 
 [Confluent Platform 7.5 の Schema Registry API](https://docs.confluent.io/platform/7.5/schema-registry/develop/api.html) · [subject の命名規則](https://docs.confluent.io/platform/7.5/schema-registry/fundamentals/serdes-develop/overview.html)
+
+## P2-3 設備 M1〜M3 の状態機械を実装する
+
+1. 設計書の第3章を参照し、M1（加工、理論5秒）、M2（組立、6秒）、M3（検査・包装、5秒）を初期設定に用意する。設備ごとに固有の状態、停止理由、復旧予定時刻、処理中のサイクルを管理する。
+2. 通常運転の開始時は `RUN` とし、故障で `STOP`、段取り開始で `SETUP` に遷移させる。復旧または段取り完了後は固有状態を `RUN` に戻す。ライン依存で決まる `STARVED` と `BLOCKED` は P2-4 で反映する。公開する停止理由は `STOP` のときに設定し、復旧時に解除する。
+3. 経過時間の判定には単調増加時計、イベントの `event_time` には壁時計を使う。復旧時刻までの待機中も、他設備の処理やハートビートの送信を進められるようにする。
+4. 時刻と故障条件を固定し、`RUN → STOP → RUN` と `RUN → SETUP → RUN`、停止理由の解除を設備ごとに確認したら TODO の 2-3 にチェックを入れる。
+
+#### Python の実装例
+
+以下を一時ファイルに保存し、Python で実行する。時刻を引数で渡し、復旧予定時刻の直前と到達時の状態を待機なしで確認する。
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+class State(str, Enum):
+    RUN = "RUN"
+    STOP = "STOP"
+    SETUP = "SETUP"
+
+
+@dataclass
+class Machine:
+    machine_id: str
+    ideal_cycle_sec: float
+    state: State = field(default=State.RUN, init=False)
+    reason_code: str | None = field(default=None, init=False)
+    resume_at: float | None = field(default=None, init=False)
+
+    def stop(self, now: float, duration_sec: float, reason_code: str) -> None:
+        if not reason_code:
+            raise ValueError("STOP requires a reason code")
+        self._pause(State.STOP, now, duration_sec, reason_code)
+
+    def start_setup(self, now: float, duration_sec: float) -> None:
+        self._pause(State.SETUP, now, duration_sec, None)
+
+    def _pause(
+        self,
+        state: State,
+        now: float,
+        duration_sec: float,
+        reason_code: str | None,
+    ) -> None:
+        if self.state != State.RUN:
+            raise ValueError(f"{self.machine_id} is already stopped or in setup")
+        if duration_sec <= 0:
+            raise ValueError("Duration must be positive")
+        self.state = state
+        self.reason_code = reason_code
+        self.resume_at = now + duration_sec
+
+    def advance(self, now: float) -> None:
+        if self.resume_at is not None and now >= self.resume_at:
+            self.state = State.RUN
+            self.reason_code = None
+            self.resume_at = None
+
+
+if __name__ == "__main__":
+    machines = (Machine("M1", 5.0), Machine("M2", 6.0), Machine("M3", 5.0))
+    for machine in machines:
+        assert machine.state == State.RUN
+        machine.stop(now=10.0, duration_sec=5.0, reason_code="TEST_FAULT")
+        machine.advance(now=14.9)
+        assert (machine.state, machine.reason_code) == (State.STOP, "TEST_FAULT")
+        machine.advance(now=15.0)
+        assert (machine.state, machine.reason_code) == (State.RUN, None)
+
+        machine.start_setup(now=20.0, duration_sec=3.0)
+        machine.advance(now=22.9)
+        assert (machine.state, machine.reason_code) == (State.SETUP, None)
+        machine.advance(now=23.0)
+        assert (machine.state, machine.reason_code) == (State.RUN, None)
+        print(f"{machine.machine_id}: STOP と SETUP からの復帰を確認")
+```
+
+実運転のループでは、反復ごとに `time.monotonic()` を一度取得して全設備の `advance()` と、その時点で発生した停止・段取りの処理に渡す。この例では `RUN` 中に停止・段取りを開始する。ライン依存は P2-4 で反映し、処理中のサイクルと完了は P2-7 で扱う。
