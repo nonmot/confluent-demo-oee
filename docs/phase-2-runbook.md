@@ -246,3 +246,50 @@ if __name__ == "__main__":
 ```
 
 実運転のループでは、反復ごとに `time.monotonic()` を一度取得して全設備の `advance()` と、その時点で発生した停止・段取りの処理に渡す。この例では `RUN` 中に停止・段取りを開始する。ライン依存は P2-4 で反映し、処理中のサイクルと完了は P2-7 で扱う。
+
+## P2-4 直列ラインの依存を実装する
+
+1. M1 → M2 → M3 をバッファなしでつなぐ。各設備の固有状態を更新してから、同じ時点のスナップショットで設備間の依存を計算し、イベントに出す状態を決める。影響を受けた設備が処理を完了する条件も、この状態と整合させる。
+2. 単独停止時は下表の状態になることを確認する。同時停止時は設備自身の `STOP` や `SETUP` を保持し、上流待ちと下流待ちが重なる場合の優先順を決めて確認ケースに加える。
+
+| 停止設備 | M1 | M2 | M3 |
+| --- | --- | --- | --- |
+| M1 | STOP | STARVED | STARVED |
+| M2 | BLOCKED | STOP | STARVED |
+| M3 | BLOCKED | BLOCKED | STOP |
+
+3. 停止設備の復旧後、他に制約がなければ3台とも `RUN` に戻ることを確認する。残存する停止の影響、処理中の品目を再開または再処理する際の二重計上も確認し、TODO の 2-4 にチェックを入れる。
+
+#### 実装例
+
+この例は `simulator/line.py` に置く。設備自身の状態を優先し、上流待ちと下流待ちが重なる設備は `STARVED` とする。返り値は設備 ID から公開状態への対応表。
+
+```python
+from __future__ import annotations
+
+from simulator.machine import Machine, State
+
+
+def line_states(
+    machines: tuple[Machine, ...],
+    forced_stops: set[str] | None = None,
+) -> dict[str, str]:
+    forced_stops = forced_stops or set()
+    intrinsic = [
+        State.STOP.value if machine.machine_id in forced_stops else machine.state.value
+        for machine in machines
+    ]
+    unavailable = [state != State.RUN.value for state in intrinsic]
+    states = {}
+    for index, machine in enumerate(machines):
+        state = intrinsic[index]
+        if state == State.RUN.value:
+            if any(unavailable[:index]):
+                state = "STARVED"
+            elif any(unavailable[index + 1:]):
+                state = "BLOCKED"
+        states[machine.machine_id] = state
+    return states
+```
+
+呼び出し側は M1、M2、M3 の順に渡す。各反復で3台の `advance(now)` を先に実行し、その後に `line_states(machines)` を1回呼ぶ。例えば M2 だけを停止した結果は `{"M1": "BLOCKED", "M2": "STOP", "M3": "STARVED"}`。P2-9 では強制停止中の設備 ID も渡す。
