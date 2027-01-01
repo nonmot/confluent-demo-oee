@@ -293,3 +293,206 @@ def line_states(
 ```
 
 呼び出し側は M1、M2、M3 の順に渡す。各反復で3台の `advance(now)` を先に実行し、その後に `line_states(machines)` を1回呼ぶ。例えば M2 だけを停止した結果は `{"M1": "BLOCKED", "M2": "STOP", "M3": "STARVED"}`。P2-9 では強制停止中の設備 ID も渡す。
+
+## P2-5 1秒ハートビートを出力する
+
+1. P2-1 のイメージにアプリの起動設定と P2-2 のスキーマを組み込む。Python クライアントで Avro シリアライザーを使えるよう、採用した `confluent-kafka` の Avro 用依存も追加する。Compose 内では Kafka に `broker:29092`、Schema Registry に `http://schema-registry:8081` で接続する。
+2. 実時間で1秒ごとに、3台それぞれの状態を `oee.machine.heartbeat` に送る。キーは UTF-8 の `machine_id`、値は `heartbeat.avsc` を使い、Schema Registry 対応の Avro 形式でシリアライズする。状態が変わらない秒も送る。配信結果を処理し、送信エラーをログで確認できるようにする。
+3. P2-10 の読み戻し方法で、各設備が約1秒間隔で1件ずつ届き、`event_time`、状態、停止理由が設計どおりであることを確認する。STOP 中も送信が続くことを確認して TODO の 2-5 にチェックを入れる。
+
+#### 実装例
+
+次の共通送信処理を `simulator/events.py` に置く例。イメージには `confluent-kafka[avro]==2.16.2` を入れ、同じ作業ディレクトリから `simulator/` と `schemas/` を読めるようにする。起動モジュールを追加したら、リポジトリルート相当の作業ディレクトリから `python -m simulator.main` で起動する。
+
+```python
+import logging
+from collections.abc import Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TypedDict
+
+from confluent_kafka import KafkaError, Message, Producer
+from confluent_kafka.schema_registry import SchemaRegistryClient
+from confluent_kafka.schema_registry.avro import AvroSerializer
+from confluent_kafka.serialization import MessageField, SerializationContext
+
+from .machine import Machine
+
+HEARTBEAT = "oee.machine.heartbeat"
+STATE = "oee.machine.state"
+PRODUCTION = "oee.production"
+SCHEMAS: dict[str, str] = {
+    HEARTBEAT: "heartbeat.avsc",
+    STATE: "state.avsc",
+    PRODUCTION: "production.avsc",
+}
+
+
+class HeartbeatEvent(TypedDict):
+    line_id: str
+    machine_id: str
+    event_time: datetime
+    state: str
+    reason_code: str | None
+
+
+class EventPublisher:
+    def __init__(self, bootstrap_servers: str, registry_url: str) -> None:
+        self.producer: Producer = Producer({"bootstrap.servers": bootstrap_servers})
+        registry = SchemaRegistryClient({"url": registry_url})
+        self.serializers: dict[str, AvroSerializer] = {
+            topic: AvroSerializer(
+                registry,
+                (Path("schemas") / filename).read_text(encoding="utf-8"),
+                conf={"auto.register.schemas": False},
+            )
+            for topic, filename in SCHEMAS.items()
+        }
+
+    def send(self, topic: str, event: Mapping[str, object]) -> None:
+        machine_id = event["machine_id"]
+        if not isinstance(machine_id, str):
+            raise TypeError("machine_id must be a string")
+        context = SerializationContext(topic, MessageField.VALUE)
+        self.producer.produce(
+            topic,
+            key=machine_id.encode("utf-8"),
+            value=self.serializers[topic](event, context),
+            on_delivery=report_delivery,
+        )
+
+
+def report_delivery(error: KafkaError | None, message: Message) -> None:
+    if error is not None:
+        logging.error("Kafka delivery failed for %s: %s", message.topic(), error)
+
+
+def heartbeat(
+    line_id: str,
+    machine: Machine,
+    state: str,
+    forced_reason: str | None = None,
+) -> HeartbeatEvent:
+    return {
+        "line_id": line_id,
+        "machine_id": machine.machine_id,
+        "event_time": datetime.now(timezone.utc),
+        "state": state,
+        "reason_code": (forced_reason or machine.reason_code) if state == "STOP" else None,
+    }
+```
+
+##### `simulator/main.py` の起動例
+
+P2-3 の `machine.py`、P2-4 の `line.py`、上の `events.py` と同じディレクトリに置く。`time.monotonic()` は送信間隔の判定に使う。各反復で設備の状態を更新してからハートビートを送る。1秒以上遅れた場合は、過去分をまとめて送らず次の周期から再開する。
+
+```python
+import logging
+import os
+import time
+
+from .events import HEARTBEAT, EventPublisher, HeartbeatEvent, heartbeat
+from .line import line_states
+from .machine import Machine
+
+
+def main() -> None:
+    line_id: str = "L1"
+    machines: tuple[Machine, ...] = (Machine("M1", 5.0), Machine("M2", 6.0), Machine("M3", 5.0))
+    publisher: EventPublisher = EventPublisher(
+        os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
+        os.environ.get("SCHEMA_REGISTRY_URL", "http://127.0.0.1:8081"),
+    )
+    next_heartbeat: float = time.monotonic()
+
+    try:
+        while True:
+            now: float = time.monotonic()
+            for machine in machines:
+                machine.advance(now)
+            states: dict[str, str] = line_states(machines)
+
+            if now >= next_heartbeat:
+                for machine in machines:
+                    event: HeartbeatEvent = heartbeat(line_id, machine, states[machine.machine_id])
+                    publisher.send(HEARTBEAT, event)
+                next_heartbeat += int(now - next_heartbeat) + 1
+
+            publisher.producer.poll(0)
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        logging.info("Stopping simulator")
+    finally:
+        remaining: int = publisher.producer.flush(5)
+        if remaining:
+            logging.error("%d Kafka messages were not delivered", remaining)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    main()
+```
+
+P2-2 のスキーマ登録を済ませ、ホストの Python 環境に Avro 用依存を入れたら、リポジトリルートから `python3 -m simulator.main` で起動する。既定値はホスト用の接続先。Compose ネットワーク内では `KAFKA_BOOTSTRAP_SERVERS=broker:29092` と `SCHEMA_REGISTRY_URL=http://schema-registry:8081` を環境変数で渡す。ホストで Ctrl+C を押すと、送信キューに残ったメッセージの配信を最大5秒待って終了する。
+
+[Confluent Python API](https://docs.confluent.io/platform/current/clients/confluent-kafka-python/html/index.html)
+
+##### コンテナをビルドして動作を確認する
+
+1. `Dockerfile.simulator` の pip インストール行で、パッケージ指定を Avro 用の追加依存込みに変更する。Ubuntu の固定参照と `CONFLUENT_KAFKA_VERSION` のビルド引数を使う。
+
+   ```dockerfile
+   RUN test -n "$CONFLUENT_KAFKA_VERSION" \
+     && python3 -m venv /opt/venv \
+     && /opt/venv/bin/python -m pip install --no-cache-dir --only-binary=:all: \
+       "confluent-kafka[avro]==${CONFLUENT_KAFKA_VERSION}"
+   ```
+
+2. Dockerfile の `WORKDIR` から末尾の `CMD` までを次の内容に置き換える。ビルドコンテキストはリポジトリルート。ファイルを `/app` 以下の元と同じ相対パスに配置するため、`python -m simulator.main` と `Path("schemas")` がどちらも解決できる。
+
+   ```dockerfile
+   WORKDIR /app
+   COPY simulator/*.py /app/simulator/
+   COPY schemas/*.avsc /app/schemas/
+
+   USER 10001:10001
+   CMD ["python", "-m", "simulator.main"]
+   ```
+
+3. イメージをビルドし、Kafka と Schema Registry を立ち上げる。初回やスキーマ変更後は P2-2 に従って3件を登録・照会する。既存の `scripts/register-schemas.sh` を使う場合はリポジトリルートから実行する。
+
+   ```sh
+   docker build -f Dockerfile.simulator \
+     --build-arg CONFLUENT_KAFKA_VERSION=2.16.2 \
+     -t oee-simulator:p2-5 .
+   docker compose up -d --wait --wait-timeout 300 broker schema-registry
+   bash scripts/register-schemas.sh
+   ```
+
+4. 別ターミナルでハートビートの読み戻しを開始し、その後で手順5のシミュレータを起動する。直近の出力を確認するため、手順5の前にコンシューマーの起動を待つ。
+
+   ```sh
+   docker compose exec -T schema-registry kafka-avro-console-consumer \
+     --bootstrap-server broker:29092 --topic oee.machine.heartbeat \
+     --property schema.registry.url=http://schema-registry:8081 \
+     --property print.key=true \
+     --property key.deserializer=org.apache.kafka.common.serialization.StringDeserializer
+   ```
+
+5. 稼働中の `broker` のラベルから Compose プロジェクト名を取得し、そのデフォルトネットワークでイメージを起動する。現行の `compose.yaml` は既定ネットワークを使用している。シミュレータへの受信ポートの公開は不要。
+
+   ```sh
+   (
+     set -eu
+     broker_id=$(docker compose ps -q broker)
+     test -n "$broker_id"
+     project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$broker_id")
+     test -n "$project"
+     docker run --rm -it --network "${project}_default" \
+       -e KAFKA_BOOTSTRAP_SERVERS=broker:29092 \
+       -e SCHEMA_REGISTRY_URL=http://schema-registry:8081 \
+       oee-simulator:p2-5
+   )
+   ```
+
+6. 読み戻したイベントで、M1〜M3 各設備のキーと `machine_id` が一致し、各設備の `event_time` が約1秒ずつ進むことを確認する。検証を終えたらシミュレータとコンシューマーをそれぞれ Ctrl+C で停止する。停止中にも送信が続くことは、P2-5 の停止ケースまたは P2-9 の障害注入で確認する。
