@@ -6,6 +6,9 @@ from .events import HEARTBEAT, EventPublisher, heartbeat
 from .line import line_states
 from .machine import Machine
 
+logger = logging.getLogger(__name__)
+
+
 def main() -> None:
     line_id = "L1"
     machines = (Machine("M1", 5.0), Machine("M2", 6.0), Machine("M3", 5.0))
@@ -17,7 +20,7 @@ def main() -> None:
     next_heatbeat = time.monotonic()
 
     try:
-        while (True):
+        while True:
             now = time.monotonic()
             for machine in machines:
                 machine.advance(now)
@@ -32,11 +35,12 @@ def main() -> None:
             publisher.producer.poll(0)
             time.sleep(0.05)
     except KeyboardInterrupt:
-        logging.info("Stopping simulator")
+        logger.info("Stopping simulator")
     finally:
         remaining = publisher.producer.flush(5)
         if remaining:
-            logging.error("%d Kafka messages were not delivered", remaining)
+            logger.error("%d Kafka messages were not delivered", remaining)
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)

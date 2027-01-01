@@ -1,8 +1,8 @@
+import logging
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict
-import logging
 
 from confluent_kafka import KafkaError, Message, Producer
 from confluent_kafka.schema_registry import SchemaRegistryClient
@@ -10,6 +10,8 @@ from confluent_kafka.schema_registry.avro import AvroSerializer
 from confluent_kafka.serialization import MessageField, SerializationContext
 
 from simulator.machine import Machine
+
+logger = logging.getLogger(__name__)
 
 HEARTBEAT = "oee.machine.heartbeat"
 STATE = "oee.machine.state"
@@ -20,6 +22,7 @@ SCHEMAS = {
     PRODUCTION: "production.avsc",
 }
 
+
 class HeartbeatEvent(TypedDict):
     line_id: str
     machine_id: str
@@ -27,16 +30,18 @@ class HeartbeatEvent(TypedDict):
     state: str
     reason_code: str | None
 
+
 class EventPublisher:
     def __init__(self, bootstrap_servers: str, registry_url: str) -> None:
         self.producer = Producer({"bootstrap.servers": bootstrap_servers})
         registry = SchemaRegistryClient({"url": registry_url})
         self.serializers = {
             topic: AvroSerializer(
-                registry, # pyright: ignore[reportCallIssue]
+                registry,  # pyright: ignore[reportCallIssue]
                 (Path("schemas") / filename).read_text(encoding="utf-8"),
-                conf={"auto.register.schemas": False}
-            ) for topic, filename in SCHEMAS.items()
+                conf={"auto.register.schemas": False},
+            )
+            for topic, filename in SCHEMAS.items()
         }
 
     def send(self, topic: str, event: Mapping[str, object]) -> None:
@@ -51,15 +56,17 @@ class EventPublisher:
             on_delivery=report_delivery,
         )
 
+
 def report_delivery(error: KafkaError | None, message: Message) -> None:
     if error is not None:
-        logging.error("Kafka delivery failed for %s: %s", message.topic(), error)
+        logger.error("Kafka delivery failed for %s: %s", message.topic(), error)
 
-def heartbeat(line_id: str, machine: Machine, state: str, forced_reason: str | None =None) -> dict[str, Any]:
+
+def heartbeat(line_id: str, machine: Machine, state: str, forced_reason: str | None = None) -> dict[str, Any]:
     return {
         "line_id": line_id,
         "machine_id": machine.machine_id,
-        "event_time": datetime.now(timezone.utc),
+        "event_time": datetime.now(UTC),
         "state": state,
         "reason_code": (forced_reason or machine.reason_code) if state == "STOP" else None,
     }

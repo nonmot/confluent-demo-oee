@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+
 class State(str, Enum):
     RUN = "RUN"
     STOP = "STOP"
     SETUP = "SETUP"
+
 
 @dataclass
 class Machine:
@@ -44,6 +46,7 @@ class Machine:
             self.state = State.RUN
             self.reason_code = None
             self.resume_at = None
+
 
 if __name__ == "__main__":
     machines = (Machine("M1", 5.0), Machine("M2", 6.0), Machine("M3", 5.0))
