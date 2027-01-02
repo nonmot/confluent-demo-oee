@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "MachineStateTransition",
+  "namespace": "oee.events",
+  "fields": [
+    {"name": "line_id", "type": "string"},
+    {"name": "machine_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "state", "type": {"type": "enum", "name": "MachineState", "symbols": ["RUN", "STOP", "SETUP", "STARVED", "BLOCKED"]}},
+    {"name": "reason_code", "type": ["null", "string"], "default": null},
+    {"name": "prev_state", "type": "MachineState"}
+  ]
+}

@@ -69,7 +69,7 @@ curl -fL -o spike-jars/flink-sql-avro-confluent-registry-2.3.0.jar https://repo.
 ```
 
 - Kafka と Schema Registry は固定タグの Confluent 公式イメージを使う。Flink は [Dockerfile.flink](../Dockerfile.flink) で固定したベースからビルドし、JobManager と TaskManager で同じイメージを使う。Grafana は固定タグの公式イメージを使う。タグ省略と `latest` がないことを確認する。
-- 公開イメージは `registry.redhat.io` を原則とし、Confluent と Grafana の例外は README に記録する。各コンテナは実行時の UID が 0 以外であることを確認し、UID を指定する場合はデータディレクトリの書き込み権限も確認する。
+- Confluent と Grafana の公式イメージを使い、採用タグを README に記録する。各コンテナは実行時の UID が 0 以外であることを確認し、UID を指定する場合はデータディレクトリの書き込み権限も確認する。
 - ホストに公開するポートは次のとおり。KRaft のコントローラー用など、コンテナ間通信にだけ使うポートは公開しない。
 
 | サービス | ホスト側 | コンテナ側 |
@@ -116,7 +116,7 @@ curl -fL -o spike-jars/flink-sql-avro-confluent-registry-2.3.0.jar https://repo.
 | `CONTROL_CENTER_INTERNAL_TOPICS_PARTITIONS` | `1` | Control Center の内部トピックのパーティション数を指定する |
 | `PORT` | `9021` | Web UI の待受ポートを指定する |
 
-旧ブロックにある `CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_PARTITIONS` と `CONFLUENT_METRICS_TOPIC_REPLICATION` は、監視用トピックの設定なので管理モードでは外す。P1-1 のイメージ例外の記録に Control Center の採用タグを含め、起動後の UID が 0 以外であることを確認する。
+旧ブロックにある `CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_PARTITIONS` と `CONFLUENT_METRICS_TOPIC_REPLICATION` は、監視用トピックの設定なので管理モードでは外す。P1-1 の README の記録に Control Center の採用タグを含め、起動後の UID が 0 以外であることを確認する。
 
 [Confluent Platform 7.5 の Control Center 設定リファレンス](https://docs.confluent.io/platform/7.5/control-center/installation/configuration.html)
 

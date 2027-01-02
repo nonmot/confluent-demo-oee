@@ -47,12 +47,12 @@
 
 ## Phase 2: シミュレータ(Python)
 
-- [ ] 2-1. シミュレータ用の Dockerfile を作る(`registry.redhat.io` の UBI minimal ベース、非 root)
-- [ ] 2-2. Avro スキーマを定義し、Schema Registry に登録する(`heartbeat`、`state`、`production`)
-- [ ] 2-3. 設備 M1〜M3 の状態機械を実装する(RUN / STOP / SETUP / STARVED / BLOCKED)
-- [ ] 2-4. 直列ラインの依存を実装する(上流停止で STARVED、下流停止で BLOCKED)
-- [ ] 2-5. 1秒ハートビートを `oee.machine.heartbeat` に出力する
-- [ ] 2-6. 状態遷移イベントを `oee.machine.state` に出力する
+- [x] 2-1. シミュレータ用の Dockerfile を作る(Ubuntu 公式イメージベース、非 root)
+- [x] 2-2. Avro スキーマを定義し、Schema Registry に登録する(`heartbeat`、`state`、`production`)
+- [x] 2-3. 設備 M1〜M3 の状態機械を実装する(RUN / STOP / SETUP / STARVED / BLOCKED)
+- [x] 2-4. 直列ラインの依存を実装する(上流停止で STARVED、下流停止で BLOCKED)
+- [x] 2-5. 1秒ハートビートを `oee.machine.heartbeat` に出力する
+- [x] 2-6. 状態遷移イベントを `oee.machine.state` に出力する
 - [ ] 2-7. 1個1イベントの生産実績を `oee.production` に出力する(実サイクル、良否、不良理由コード)
 - [ ] 2-8. 確率パラメータを調整する(故障率、不良率、復旧時間)
   - 通常運転で OEE が 80〜85% 程度になるようにする
@@ -126,7 +126,7 @@
   - 起動手順(Colima の設定を含む)
   - 構成図
   - デモの手順
-- [ ] 6-2. README に、イメージ調達の例外を明記する(Confluent、Grafana は Red Hat レジストリ外)
+- [ ] 6-2. README に、採用した公式イメージとバージョンを明記する(Ubuntu、Confluent、Grafana)
 - [ ] 6-3. README に、非目標を明記する(認証・TLS は本番で必須、`127.0.0.1` 限定)
 - [ ] 6-4. 依存関係の確認を行う(Python パッケージ、Grafana プラグインのバージョン固定)
 - [ ] 6-5. 未クリーンな状態から `docker compose up` して、通しで確認する

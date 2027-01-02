@@ -68,18 +68,18 @@ flowchart LR
 | Control Center | `confluentinc/cp-enterprise-control-center` 系 | メモリ逼迫時はプロファイルで外せるようにする |
 | Flink | `confluentinc/cp-flink`(`2.3.0-cp1` 以降を想定) | Session クラスタ(JobManager 1、TaskManager 1〜2) |
 | Grafana | 公式イメージ + `hamedkarbasi93-kafka-datasource` プラグイン | プロビジョニングで datasource とダッシュボードを配備 |
-| シミュレータ | Python(`confluent-kafka`) | `registry.redhat.io` の UBI minimal ベース、非 root で実行 |
+| シミュレータ | Python(`confluent-kafka`) | Ubuntu 公式イメージをベースにする、非 root で実行 |
 
 ### 実行環境
 - Colima(6 CPU / 12GB メモリ、arm64)
 - すべてのポートは `127.0.0.1` にのみバインドする。
 - イメージのバージョンは固定する(`latest` は使わない)。
 
-### イメージ調達のポリシーと例外
-プロジェクトのセキュリティ方針では、公開イメージは `registry.redhat.io` の最小イメージを使う。ただし Confluent Platform (`confluentinc/cp-*`) と Grafana のイメージは Red Hat のレジストリで配布されていない。そのため次の扱いとし、例外として README に明記する。
+### イメージ調達の方針
+公開イメージは公式配布元から取得し、採用したイメージとバージョンを README に記録する。
 
 - Confluent、Grafana のイメージは、ベンダー公式のものをバージョン固定で使う。
-- 自作コンテナ(シミュレータ)は、Red Hat の UBI minimal 系イメージをベースにし、非 root ユーザーで動かす。
+- 自作コンテナ(シミュレータ)は、Ubuntu の公式イメージをベースにし、非 root ユーザーで動かす。
 - ポートは `127.0.0.1` のみに公開する。
 
 ---

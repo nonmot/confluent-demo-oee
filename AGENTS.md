@@ -10,7 +10,7 @@ This file provides guidance to agents when working with code in this repository.
 - コミットは小さく、Conventional Commits に従う(`chore:`、`docs:`、`feat(slides):`)。
 
 ## 構成を左右するセキュリティ制約
-- 公開イメージは registry.redhat.io を原則とする。Confluent(`cp-*`)と Grafana のイメージは例外として扱い、README に明記する。バージョンは固定し(`latest` は使わない)、ポートは `127.0.0.1` にバインドし、コンテナは非 root で動かす。
+- 公開イメージは公式配布元から取得し、採用したイメージとバージョンを README に記録する。シミュレータのベースには Ubuntu の公式イメージを使う。バージョンは固定し(`latest` は使わない)、ポートは `127.0.0.1` にバインドし、コンテナは非 root で動かす。
 - `.gitignore` はファイル書き込みツールで編集できない(無視ルールでブロックされる)。シェルで編集する。
 
 ## スライド(`slides/`、Marp + pnpm)
