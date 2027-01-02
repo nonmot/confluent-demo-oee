@@ -2,11 +2,32 @@ import logging
 import os
 import time
 
-from .events import HEARTBEAT, EventPublisher, heartbeat
+from .events import HEARTBEAT, STATE, EventPublisher, heartbeat
 from .line import line_states
 from .machine import Machine
 
 logger = logging.getLogger(__name__)
+
+
+def publish_transisions(
+    publisher: EventPublisher,
+    line_id: str,
+    machines: tuple[Machine, ...],
+    states: dict[str, str],
+    previous_states: dict[str, str],
+) -> None:
+    for machine in machines:
+        machine_id = machine.machine_id
+        previous = previous_states[machine_id]
+        current = states[machine_id]
+        if current == previous:
+            continue
+        event: dict[str, object] = {
+            **heartbeat(line_id, machine, current),
+            "prev_state": previous,
+        }
+        publisher.send(STATE, event)
+        previous_states[machine_id] = current
 
 
 def main() -> None:
@@ -18,6 +39,7 @@ def main() -> None:
     )
 
     next_heatbeat = time.monotonic()
+    previous_states = line_states(machines)
 
     try:
         while True:
@@ -25,6 +47,7 @@ def main() -> None:
             for machine in machines:
                 machine.advance(now)
             states = line_states(machines)
+            publish_transisions(publisher, line_id, machines, states, previous_states)
 
             if now >= next_heatbeat:
                 for machine in machines:

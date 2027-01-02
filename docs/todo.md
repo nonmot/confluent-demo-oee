@@ -52,7 +52,7 @@
 - [x] 2-3. 設備 M1〜M3 の状態機械を実装する(RUN / STOP / SETUP / STARVED / BLOCKED)
 - [x] 2-4. 直列ラインの依存を実装する(上流停止で STARVED、下流停止で BLOCKED)
 - [x] 2-5. 1秒ハートビートを `oee.machine.heartbeat` に出力する
-- [ ] 2-6. 状態遷移イベントを `oee.machine.state` に出力する
+- [x] 2-6. 状態遷移イベントを `oee.machine.state` に出力する
 - [ ] 2-7. 1個1イベントの生産実績を `oee.production` に出力する(実サイクル、良否、不良理由コード)
 - [ ] 2-8. 確率パラメータを調整する(故障率、不良率、復旧時間)
   - 通常運転で OEE が 80〜85% 程度になるようにする

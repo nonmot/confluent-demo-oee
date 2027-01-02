@@ -496,3 +496,30 @@ P2-2 のスキーマ登録を済ませ、ホストの Python 環境に Avro 用�
    ```
 
 6. 読み戻したイベントで、M1〜M3 各設備のキーと `machine_id` が一致し、各設備の `event_time` が約1秒ずつ進むことを確認する。検証を終えたらシミュレータとコンシューマーをそれぞれ Ctrl+C で停止する。停止中にも送信が続くことは、P2-5 の停止ケースまたは P2-9 の障害注入で確認する。
+
+## P2-6 状態遷移イベントを出力する
+
+1. P2-4 で確定した状態を直前の状態と比較し、変化した設備だけを `oee.machine.state` に送る。キーは `machine_id`、値は `state.avsc` を使い、`prev_state` に遷移前、`state` に遷移後の状態を入れる。起動直後は初期状態を比較の基準にする。
+2. M2 を停止・復旧させ、M2 本体に加えて M1 と M3 の派生状態もそれぞれ1回ずつ通知されることを確認する。同じ状態が続く間は遷移イベントが増えず、ハートビートは継続することを確認して TODO の 2-6 にチェックを入れる。
+
+#### 実装例
+
+起動時に `previous_states = line_states(machines)` を設定する。以下をハートビートの周期に関係なく各反復で呼ぶ。P2-9 を組み込む際は、強制停止中の理由も `heartbeat()` に渡す。
+
+```python
+def publish_transitions(publisher, line_id, machines, states, previous_states):
+    for machine in machines:
+        machine_id = machine.machine_id
+        previous = previous_states[machine_id]
+        current = states[machine_id]
+        if current == previous:
+            continue
+        event: dict[str, object] = {
+            **heartbeat(line_id, machine, current),
+            "prev_state": previous,
+        }
+        publisher.send(STATE, event)
+        previous_states[machine_id] = current
+```
+
+M2 を停止・復旧させたとき、停止側と復旧側でそれぞれ3件が出る。状態を変えずにもう一度呼んでも件数は増えない。
